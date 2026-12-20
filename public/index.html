@@ -1,0 +1,231 @@
+<!DOCTYPE html>
+<html lang="my">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="theme-color" content="#090909">
+<title>AI MOVIE GENERATOR PRO</title>
+
+<style>
+*{box-sizing:border-box}
+body{
+ margin:0;background:#090909;color:#f5f0e5;
+ font-family:Arial,sans-serif;
+}
+header{
+ padding:22px 16px;text-align:center;
+ background:#111;border-bottom:1px solid #a77c25;
+}
+.logo{font-size:23px;font-weight:900;color:#e8bd61}
+.sub{font-size:12px;color:#aaa;margin-top:7px}
+main{max-width:850px;margin:auto;padding:18px}
+.card{
+ background:#151515;border:1px solid #393027;
+ border-radius:14px;padding:18px;margin-bottom:17px;
+}
+h2{font-size:17px;color:#e8bd61;margin-top:0}
+label{display:block;margin:14px 0 7px;font-size:13px;color:#ddd}
+input,textarea,select{
+ width:100%;padding:13px;border-radius:8px;
+ background:#222;color:white;border:1px solid #51432e;
+ font-size:14px;
+}
+textarea{min-height:125px;resize:vertical}
+button{
+ width:100%;padding:14px;border:0;border-radius:8px;
+ background:linear-gradient(90deg,#b78631,#f1d18a);
+ color:#17110a;font-size:15px;font-weight:bold;
+ margin-top:14px;cursor:pointer;
+}
+button:disabled{opacity:.5;cursor:not-allowed}
+.secondary{background:#28231b;color:#f0cb7a;border:1px solid #9d772f}
+#status,#result{
+ white-space:pre-wrap;overflow-wrap:anywhere;
+ font-size:13px;line-height:1.7;
+}
+#status{color:#e8bd61}
+#preview{max-width:100%;max-height:230px;display:none;margin-top:12px;border-radius:8px}
+footer{text-align:center;color:#777;font-size:12px;padding:25px}
+</style>
+</head>
+
+<body>
+<header>
+ <div class="logo">🎬 AI MOVIE GENERATOR PRO</div>
+ <div class="sub">HOLLYWOOD AI FILM PRODUCTION STUDIO</div>
+</header>
+
+<main>
+
+<section class="card">
+ <h2>01. Movie Settings</h2>
+
+ <label>Movie Title</label>
+ <input id="movieTitle" placeholder="Enter movie title">
+
+ <label>Genre</label>
+ <select id="genre">
+  <option>Romance</option>
+  <option>Historical Adventure</option>
+  <option>Action</option>
+  <option>Drama</option>
+  <option>Thriller</option>
+  <option>Horror</option>
+ </select>
+
+ <label>Movie Duration</label>
+ <select id="duration">
+  <option value="5">5 Minutes</option>
+  <option value="10" selected>10 Minutes</option>
+ </select>
+
+ <label>Aspect Ratio</label>
+ <select id="ratio">
+  <option value="16:9">16:9 YouTube Widescreen</option>
+  <option value="9:16">9:16 Vertical</option>
+ </select>
+</section>
+
+<section class="card">
+ <h2>02. Screenplay Input</h2>
+ <label>Movie Script</label>
+ <textarea id="script" placeholder="Paste your complete movie screenplay here..."></textarea>
+
+ <label>Character Description</label>
+ <textarea id="characters" placeholder="Describe the main characters, clothing, age and appearance..."></textarea>
+</section>
+
+<section class="card">
+ <h2>03. Character Reference Image</h2>
+ <label>Upload Character Image</label>
+ <input id="characterImage" type="file" accept="image/*">
+ <img id="preview" alt="Character preview">
+</section>
+
+<section class="card">
+ <h2>04. Production Settings</h2>
+ <label>Dialogue Language</label>
+ <select id="language">
+  <option>English</option>
+  <option>Myanmar</option>
+  <option>English Dialogue + Burmese Subtitles</option>
+ </select>
+
+ <label>Visual Style</label>
+ <select id="visual">
+  <option>Photorealistic Hollywood Cinematic</option>
+  <option>Historical Cinematic</option>
+  <option>Natural Realistic Film</option>
+ </select>
+</section>
+
+<section class="card">
+ <h2>05. Generate Production Plan</h2>
+ <button id="generate" onclick="generatePlan()">GENERATE MOVIE PLAN</button>
+ <button class="secondary" onclick="checkBackend()">CHECK BACKEND CONNECTION</button>
+ <p id="status">Ready for production.</p>
+</section>
+
+<section class="card">
+ <h2>06. Production Results</h2>
+ <div id="result">Your scene prompts will appear here.</div>
+ <button class="secondary" onclick="copyResults()">COPY PRODUCTION PROMPTS</button>
+ <button class="secondary" onclick="downloadResults()">EXPORT PROMPTS TXT</button>
+</section>
+
+<footer>
+ AI MOVIE GENERATOR PRO · VERSION 1.0.0
+</footer>
+
+</main>
+
+<script>
+const API_URL = window.location.origin;
+
+let output = "";
+
+document.getElementById("characterImage").addEventListener("change",function(){
+ const file=this.files[0];
+ if(file){
+  const preview=document.getElementById("preview");
+  preview.src=URL.createObjectURL(file);
+  preview.style.display="block";
+ }
+});
+
+async function checkBackend(){
+ const status=document.getElementById("status");
+ status.textContent="Checking backend...";
+ try{
+  const response=await fetch("https://ai-movie-generator-pro.onrender.com");
+  const data=await response.json();
+  status.textContent="Backend Connected: "+data.status;
+ }catch(error){
+  status.textContent="Backend connection failed: "+error.message;
+ }
+}
+
+async function generatePlan(){
+ const title=document.getElementById("movieTitle").value.trim();
+ const script=document.getElementById("script").value.trim();
+ const characters=document.getElementById("characters").value.trim();
+
+ if(!title || !script){
+  alert("Please enter Movie Title and Screenplay.");
+  return;
+ }
+
+ const settings={
+  title,
+  genre:document.getElementById("genre").value,
+  duration:Number(document.getElementById("duration").value),
+  aspectRatio:document.getElementById("ratio").value,
+  script,
+  characters,
+  language:document.getElementById("language").value,
+  visualStyle:document.getElementById("visual").value
+ };
+
+ output="AI MOVIE GENERATOR PRO\n\n"+
+ "TITLE: "+settings.title+"\n"+
+ "GENRE: "+settings.genre+"\n"+
+ "DURATION: "+settings.duration+" MINUTES\n"+
+ "ASPECT: "+settings.aspectRatio+"\n"+
+ "STYLE: "+settings.visualStyle+"\n\n"+
+ "CHARACTERS:\n"+characters+"\n\n"+
+ "SCREENPLAY:\n"+script+"\n\n"+
+ "PRODUCTION NOTE:\n"+
+ "Divide the screenplay into cinematic scenes. Maintain consistent characters, costumes, locations and visual continuity. Create individual video prompts for each scene.\n";
+
+ document.getElementById("result").textContent=output;
+ document.getElementById("status").textContent=
+ "Production plan created. This is a planning output, not a generated video.";
+
+ try{
+  const response=await fetch(API_URL+"/api/health");
+  if(response.ok){
+   document.getElementById("status").textContent+=" Backend reachable.";
+  }
+ }catch(e){}
+}
+
+function copyResults(){
+ if(!output){alert("Generate a plan first.");return;}
+ navigator.clipboard.writeText(output)
+ .then(()=>alert("Prompts copied!"))
+ .catch(()=>alert("Copy unavailable on this browser."));
+}
+
+function downloadResults(){
+ if(!output){alert("Generate a plan first.");return;}
+ const blob=new Blob([output],{type:"text/plain;charset=utf-8"});
+ const url=URL.createObjectURL(blob);
+ const a=document.createElement("a");
+ a.href=url;
+ a.download="AI-Movie-Production-Prompts.txt";
+ a.click();
+ URL.revokeObjectURL(url);
+}
+</script>
+</body>
+</html>
