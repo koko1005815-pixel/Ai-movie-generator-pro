@@ -12,6 +12,10 @@ app.use(cors());
 app.use(express.json({ limit: "50mb" }));
 app.use(express.urlencoded({ extended: true }));
 
+// Video production API
+const videoRoutes = require("./video");
+app.use("/api/video", videoRoutes);
+
 // Upload directory
 const uploadDir = path.join(__dirname, "uploads");
 
@@ -19,7 +23,7 @@ if (!fs.existsSync(uploadDir)) {
   fs.mkdirSync(uploadDir, { recursive: true });
 }
 
-// File upload
+// File upload configuration
 const upload = multer({
   dest: uploadDir,
   limits: {
@@ -27,11 +31,11 @@ const upload = multer({
   }
 });
 
-// Frontend static files
+// Frontend
 const publicDir = path.join(__dirname, "public");
 app.use(express.static(publicDir));
 
-// Backend health checks
+// Root health check
 app.get("/health", (req, res) => {
   res.json({
     status: "ok",
@@ -39,11 +43,13 @@ app.get("/health", (req, res) => {
   });
 });
 
+// API health check
 app.get("/api/health", (req, res) => {
   res.json({
     status: "ok",
     app: "AI MOVIE GENERATOR PRO",
-    version: "1.0.0"
+    version: "1.0.0",
+    videoAPI: "connected"
   });
 });
 
@@ -51,7 +57,7 @@ app.get("/api/health", (req, res) => {
 app.post("/api/project", (req, res) => {
   const { title, script, duration, genre } = req.body;
 
-  if (!script) {
+  if (!script || !script.trim()) {
     return res.status(400).json({
       success: false,
       error: "Script is required"
@@ -87,9 +93,19 @@ app.post("/api/upload", upload.single("file"), (req, res) => {
   });
 });
 
+// Error handling
+app.use((err, req, res, next) => {
+  console.error("Server error:", err.message);
+
+  res.status(err.status || 500).json({
+    success: false,
+    error: err.message || "Internal server error"
+  });
+});
+
 // Start server
 app.listen(PORT, "0.0.0.0", () => {
   console.log(
-    `AI Movie Generator Pro running on port ${PORT}`
+    `AI MOVIE GENERATOR PRO running on port ${PORT}`
   );
 });
