@@ -1,178 +1,263 @@
-const express = require("express");
-const fs = require("fs");
-const path = require("path");
-const { GoogleGenAI } = require("@google/genai");
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>AI Movie Generator Pro</title>
 
-const router = express.Router();
+<style>
+* {
+  box-sizing: border-box;
+}
 
-const outputDir = path.join(__dirname, "public", "generated");
-fs.mkdirSync(outputDir, { recursive: true });
+body {
+  margin: 0;
+  padding: 20px;
+  background: #090d18;
+  color: #ffffff;
+  font-family: Arial, sans-serif;
+}
 
-const apiKey = process.env.GEMINI_API_KEY;
-const ai = apiKey ? new GoogleGenAI({ apiKey }) : null;
+.container {
+  max-width: 900px;
+  margin: auto;
+}
 
-const jobs = new Map();
+header {
+  text-align: center;
+  padding: 25px 10px;
+}
 
-// Generate AI Motion Video
-router.post("/ai-video", async (req, res) => {
-  let id;
+header h1 {
+  color: #f5bd45;
+  font-size: 32px;
+}
+
+header p {
+  color: #aaa;
+}
+
+.card {
+  background: #141b2b;
+  border: 1px solid #29344c;
+  border-radius: 15px;
+  padding: 22px;
+  margin-bottom: 20px;
+}
+
+label {
+  display: block;
+  margin: 15px 0 8px;
+  color: #f5bd45;
+  font-weight: bold;
+}
+
+input, select, textarea {
+  width: 100%;
+  padding: 13px;
+  border-radius: 8px;
+  border: 1px solid #35415a;
+  background: #0c1220;
+  color: white;
+  font-size: 16px;
+}
+
+textarea {
+  min-height: 180px;
+  resize: vertical;
+  line-height: 1.6;
+}
+
+button {
+  width: 100%;
+  padding: 15px;
+  margin-top: 20px;
+  border: none;
+  border-radius: 9px;
+  background: linear-gradient(135deg, #f5bd45, #ff8c26);
+  color: #111;
+  font-size: 17px;
+  font-weight: bold;
+  cursor: pointer;
+}
+
+button:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.status {
+  margin-top: 18px;
+  padding: 14px;
+  border-radius: 8px;
+  background: #0c1220;
+  color: #f5bd45;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+video {
+  width: 100%;
+  margin-top: 20px;
+  border-radius: 10px;
+  background: black;
+}
+
+.download {
+  display: block;
+  text-align: center;
+  background: #19a974;
+  color: white;
+  padding: 15px;
+  margin-top: 15px;
+  border-radius: 8px;
+  text-decoration: none;
+  font-weight: bold;
+}
+
+footer {
+  text-align: center;
+  color: #777;
+  padding: 20px;
+}
+</style>
+</head>
+
+<body>
+
+<div class="container">
+
+<header>
+  <h1>🎬 AI MOVIE GENERATOR PRO</h1>
+  <p>Create cinematic AI videos from your story</p>
+</header>
+
+<div class="card">
+
+<h2>🎥 Movie Settings</h2>
+
+<label for="movieTitle">Movie Title</label>
+<input id="movieTitle" type="text" placeholder="Enter your movie title">
+
+<label for="aspectRatio">Video Format</label>
+<select id="aspectRatio">
+  <option value="16:9">16:9 YouTube Landscape</option>
+  <option value="9:16">9:16 TikTok / Facebook Reels</option>
+</select>
+
+<label for="duration">Scene Duration</label>
+<select id="duration">
+  <option value="8s">8 Seconds</option>
+</select>
+
+<label for="prompt">Story / Scene Prompt</label>
+<textarea id="prompt" placeholder="Describe your movie scene in English or Burmese...
+
+Example:
+A beautiful Myanmar village at sunset. A young woman wearing a traditional Myanmar blouse and longyi walks slowly along a dirt road. Cinematic camera movement, realistic facial expressions, natural body movement, dramatic lighting, realistic movie atmosphere."></textarea>
+
+<button id="generateBtn" onclick="generateVideo()">
+🎬 GENERATE AI VIDEO
+</button>
+
+<div id="status" class="status">
+Ready to generate your AI video.
+</div>
+
+</div>
+
+<div class="card">
+
+<h2>📽️ Generated Movie</h2>
+
+<video id="videoPlayer" controls playsinline style="display:none;"></video>
+
+<a id="downloadBtn" class="download" href="#" download style="display:none;">
+⬇️ DOWNLOAD MP4 VIDEO
+</a>
+
+</div>
+
+<footer>
+AI Movie Generator Pro
+</footer>
+
+</div>
+
+<script>
+
+const API_URL = window.location.origin;
+
+async function generateVideo() {
+
+  const title = document.getElementById("movieTitle").value.trim();
+  const prompt = document.getElementById("prompt").value.trim();
+  const aspectRatio = document.getElementById("aspectRatio").value;
+  const duration = document.getElementById("duration").value;
+
+  const button = document.getElementById("generateBtn");
+  const status = document.getElementById("status");
+  const player = document.getElementById("videoPlayer");
+  const downloadBtn = document.getElementById("downloadBtn");
+
+  if (!prompt) {
+    status.textContent = "Please enter your story or scene prompt.";
+    return;
+  }
+
+  button.disabled = true;
+  button.textContent = "⏳ GENERATING AI VIDEO...";
+  status.textContent = "Sending prompt to AI Video Generator...\nPlease wait.";
+  player.style.display = "none";
+  downloadBtn.style.display = "none";
 
   try {
-    const { prompt, title, aspectRatio, duration } = req.body;
 
-    if (!prompt || typeof prompt !== "string") {
-      return res.status(400).json({
-        success: false,
-        error: "Please enter a video prompt."
-      });
-    }
-
-    if (!ai) {
-      return res.status(500).json({
-        success: false,
-        error: "GEMINI_API_KEY is missing."
-      });
-    }
-
-    id = `${Date.now()}-${Math.floor(Math.random() * 10000)}`;
-
-    jobs.set(id, {
-      id,
-      title: title || "AI Movie Scene",
-      status: "generating",
-      createdAt: new Date().toISOString()
-    });
-
-    const ratio = aspectRatio === "9:16" ? "9:16" : "16:9";
-
-    const videoDuration = ["5s", "8s", "10s", "12s", "15s"].includes(duration)
-      ? duration
-      : "8s";
-
-    const interaction = await ai.interactions.create({
-      model: "gemini-omni-1.2-flash",
-      input: prompt,
-      generation_config: {
-        video_config: {
-          task: "text_to_video"
-        }
+    const response = await fetch(`${API_URL}/api/video/ai-video`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json"
       },
-      response_format: {
-        type: "video",
-        delivery: "inline",
-        aspect_ratio: ratio,
-        resolution: "720p",
-        duration: videoDuration
-      }
+      body: JSON.stringify({
+        title: title || "AI Movie Scene",
+        prompt: prompt,
+        aspectRatio: aspectRatio,
+        duration: duration
+      })
     });
 
-    const videoContent = (interaction.steps || [])
-      .filter(step => step.type === "model_output")
-      .flatMap(step => step.content || [])
-      .find(content => content.type === "video" && content.data);
+    const result = await response.json();
 
-    if (!videoContent || !videoContent.data) {
-      jobs.set(id, {
-        id,
-        status: "failed",
-        error: "AI did not return a video file."
-      });
-
-      return res.status(500).json({
-        success: false,
-        error: "AI video output is missing."
-      });
+    if (!response.ok || !result.success) {
+      throw new Error(result.error || "AI video generation failed.");
     }
 
-    const outputFile = path.join(outputDir, `scene-${id}.mp4`);
+    const videoUrl = result.videoUrl;
 
-    fs.writeFileSync(
-      outputFile,
-      Buffer.from(videoContent.data, "base64")
-    );
+    player.src = videoUrl;
+    player.style.display = "block";
 
-    const fileSize = fs.statSync(outputFile).size;
+    downloadBtn.href = result.downloadUrl || videoUrl;
+    downloadBtn.download = (title || "ai-movie") + ".mp4";
+    downloadBtn.style.display = "block";
 
-    if (fileSize < 10000) {
-      fs.unlinkSync(outputFile);
+    status.textContent = "✅ AI Video Generated Successfully!";
 
-      jobs.set(id, {
-        id,
-        status: "failed",
-        error: "Generated video file is invalid."
-      });
-
-      return res.status(500).json({
-        success: false,
-        error: "Generated video file is invalid."
-      });
-    }
-
-    const videoUrl = `/generated/scene-${id}.mp4`;
-
-    jobs.set(id, {
-      id,
-      title: title || "AI Movie Scene",
-      status: "completed",
-      videoUrl,
-      fileSize,
-      completedAt: new Date().toISOString()
-    });
-
-    return res.json({
-      success: true,
-      message: "AI video generated successfully.",
-      jobId: id,
-      videoUrl,
-      downloadUrl: videoUrl,
-      fileSize
-    });
+    player.load();
 
   } catch (error) {
-    console.error("AI VIDEO ERROR:", error);
 
-    if (id) {
-      jobs.set(id, {
-        id,
-        status: "failed",
-        error: error.message || "AI video generation failed."
-      });
-    }
+    status.textContent = "❌ ERROR:\n" + error.message;
 
-    return res.status(500).json({
-      success: false,
-      error: error.message || "AI video generation failed."
-    });
+  } finally {
+
+    button.disabled = false;
+    button.textContent = "🎬 GENERATE AI VIDEO";
+
   }
-});
+}
 
-// Check AI Video Job Status
-router.get("/ai-video-status/:id", (req, res) => {
-  const job = jobs.get(req.params.id);
+</script>
 
-  if (!job) {
-    return res.status(404).json({
-      success: false,
-      error: "Job not found."
-    });
-  }
-
-  return res.json({
-    success: true,
-    job
-  });
-});
-
-// Health Check
-router.get("/health", (req, res) => {
-  return res.json({
-    success: true,
-    service: "AI Movie Generator Pro",
-    status: "online",
-    aiVideoConfigured: !!apiKey,
-    model: "gemini-omni-1.2-flash",
-    timestamp: new Date().toISOString()
-  });
-});
-
-module.exports = router;
+</body>
+</html>
