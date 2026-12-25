@@ -1,365 +1,156 @@
-<!DOCTYPE html>
-<html lang="my">
-<head>
-<meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1.0">
-<meta name="theme-color" content="#090909">
-<title>AI MOVIE GENERATOR PRO</title>
+const express = require("express");
+const fs = require("fs");
+const path = require("path");
+const { GoogleGenAI } = require("@google/genai");
 
-<style>
-*{box-sizing:border-box}
-body{margin:0;background:#090909;color:#f5f0e5;font-family:Arial,sans-serif}
-header{padding:22px 16px;text-align:center;background:#111;border-bottom:1px solid #a77c25}
-.logo{font-size:23px;font-weight:900;color:#e8bd61}
-.sub{font-size:12px;color:#aaa;margin-top:7px}
-main{max-width:850px;margin:auto;padding:18px}
-.card{background:#151515;border:1px solid #393027;border-radius:14px;padding:18px;margin-bottom:17px}
-h2{font-size:17px;color:#e8bd61;margin-top:0}
-label{display:block;margin:14px 0 7px;font-size:13px;color:#ddd}
-input,textarea,select{width:100%;padding:13px;border-radius:8px;background:#222;color:white;border:1px solid #51432e;font-size:14px}
-textarea{min-height:125px;resize:vertical}
-button{width:100%;padding:14px;border:0;border-radius:8px;background:linear-gradient(90deg,#b78631,#f1d18a);color:#17110a;font-size:15px;font-weight:bold;margin-top:14px;cursor:pointer}
-button:disabled{opacity:.5;cursor:not-allowed}
-.secondary{background:#28231b;color:#f0cb7a;border:1px solid #9d772f}
-#status,#result{white-space:pre-wrap;overflow-wrap:anywhere;font-size:13px;line-height:1.7}
-#status{color:#e8bd61}
-#preview{max-width:100%;max-height:230px;display:none;margin-top:12px;border-radius:8px}
-#moviePreview{width:100%;margin-top:15px;display:none;background:#000}
-#downloadBtn{display:none;background:#176b3a;color:#fff}
-#scenePreview img{width:80px;height:80px;object-fit:cover;border-radius:7px;margin:5px}
-footer{text-align:center;color:#777;font-size:12px;padding:25px}
-</style>
-</head>
+const router = express.Router();
 
-<body>
-<header>
-<div class="logo">🎬 AI MOVIE GENERATOR PRO</div>
-<div class="sub">HOLLYWOOD AI FILM PRODUCTION STUDIO</div>
-</header>
+const outputDir = path.join(__dirname, "public", "generated");
+fs.mkdirSync(outputDir, { recursive: true });
 
-<main>
+const apiKey = process.env.GEMINI_API_KEY;
+const ai = apiKey ? new GoogleGenAI({ apiKey }) : null;
 
-<section class="card">
-<h2>01. Movie Settings</h2>
+const jobs = new Map();
 
-<label>Movie Title</label>
-<input id="movieTitle" placeholder="Enter movie title">
+// Generate AI motion video
+router.post("/ai-video", async (req, res) => {
+  try {
+    const { prompt, title, aspectRatio } = req.body;
 
-<label>Genre</label>
-<select id="genre">
-<option>Romance</option>
-<option>Historical Adventure</option>
-<option>Action</option>
-<option>Drama</option>
-<option>Thriller</option>
-<option>Horror</option>
-</select>
+    if (!prompt || typeof prompt !== "string") {
+      return res.status(400).json({
+        success: false,
+        error: "Please enter a video prompt."
+      });
+    }
 
-<label>Movie Duration</label>
-<select id="duration">
-<option value="5">5 Minutes</option>
-<option value="10" selected>10 Minutes</option>
-</select>
+    if (!ai) {
+      return res.status(500).json({
+        success: false,
+        error: "GEMINI_API_KEY is missing."
+      });
+    }
 
-<label>Aspect Ratio</label>
-<select id="ratio">
-<option value="16:9">16:9 YouTube Widescreen</option>
-<option value="9:16">9:16 Vertical</option>
-</select>
-</section>
+    const id = `${Date.now()}-${Math.floor(Math.random() * 10000)}`;
 
-<section class="card">
-<h2>02. Screenplay Input</h2>
+    jobs.set(id, {
+      id,
+      title: title || "AI Movie Scene",
+      status: "generating",
+      createdAt: new Date().toISOString()
+    });
 
-<label>Movie Script</label>
-<textarea id="script" placeholder="Paste your complete movie screenplay here..."></textarea>
+    const interaction = await ai.interactions.create({
+      model: "gemini-omni-1.2-flash",
+      input: prompt,
+      generation_config: {
+        video_config: {
+          task: "text_to_video"
+        }
+      },
+      response_format: {
+        type: "video",
+        delivery: "inline",
+        aspect_ratio: aspectRatio === "9:16" ? "9:16" : "16:9",
+        resolution: "720p",
+        duration: "8s"
+      }
+    });
 
-<label>Character Description</label>
-<textarea id="characters" placeholder="Describe the main characters, clothing, age and appearance..."></textarea>
-</section>
+    const videoContent = (interaction.steps || [])
+      .filter(step => step.type === "model_output")
+      .flatMap(step => step.content || [])
+      .find(content => content.type === "video" && content.data);
 
-<section class="card">
-<h2>03. Character Reference Image</h2>
-<label>Upload Character Image</label>
-<input id="characterImage" type="file" accept="image/*">
-<img id="preview" alt="Character preview">
-</section>
+    if (!videoContent) {
+      jobs.set(id, {
+        id,
+        status: "failed",
+        error: "AI did not return a video file."
+      });
 
-<section class="card">
-<h2>04. Scene Images</h2>
-<label>Upload Scene Images (Multiple)</label>
-<input id="sceneImages" type="file" accept="image/*" multiple>
-<div id="scenePreview"></div>
-<p style="font-size:12px;color:#aaa">
-တင်ထားသောပုံများကို အစဉ်လိုက် Movie Scene များအဖြစ် အသုံးပြုမည်။
-</p>
-</section>
+      return res.status(500).json({
+        success: false,
+        error: "AI video output is missing."
+      });
+    }
 
-<section class="card">
-<h2>05. Background Audio</h2>
-<label>Upload Music / Voice Audio</label>
-<input id="audioFile" type="file" accept="audio/*">
-<p style="font-size:12px;color:#aaa">
-MP3 သို့မဟုတ် WAV အသံဖိုင်ကို ထည့်နိုင်သည်။
-</p>
-</section>
+    const outputFile = path.join(outputDir, `scene-${id}.mp4`);
 
-<section class="card">
-<h2>06. Production Settings</h2>
+    fs.writeFileSync(
+      outputFile,
+      Buffer.from(videoContent.data, "base64")
+    );
 
-<label>Dialogue Language</label>
-<select id="language">
-<option>Myanmar</option>
-<option>English</option>
-<option>English Dialogue + Burmese Subtitles</option>
-</select>
+    const fileSize = fs.statSync(outputFile).size;
 
-<label>Visual Style</label>
-<select id="visual">
-<option>Photorealistic Hollywood Cinematic</option>
-<option>Historical Cinematic</option>
-<option>Natural Realistic Film</option>
-</select>
-</section>
+    if (fileSize < 10000) {
+      fs.unlinkSync(outputFile);
 
-<section class="card">
-<h2>07. Movie Production</h2>
-<button id="uploadBtn" onclick="uploadFiles()">UPLOAD MOVIE FILES</button>
-<button id="renderBtn" onclick="renderMovie()">GENERATE 5 / 10 MINUTE MP4 MOVIE</button>
-<button class="secondary" onclick="checkBackend()">CHECK BACKEND CONNECTION</button>
-<p id="status">Ready for production.</p>
-</section>
+      return res.status(500).json({
+        success: false,
+        error: "Generated video file is invalid."
+      });
+    }
 
-<section class="card">
-<h2>08. Movie Result</h2>
-<div id="result">Your movie result will appear here.</div>
-<video id="moviePreview" controls></video>
-<button id="downloadBtn" onclick="downloadMovie()">DOWNLOAD MP4 MOVIE</button>
-</section>
+    const videoUrl = `/generated/scene-${id}.mp4`;
 
-<footer>
-AI MOVIE GENERATOR PRO · VERSION 1.2.0
-</footer>
+    jobs.set(id, {
+      id,
+      title: title || "AI Movie Scene",
+      status: "completed",
+      videoUrl,
+      fileSize,
+      completedAt: new Date().toISOString()
+    });
 
-</main>
+    return res.json({
+      success: true,
+      message: "AI video generated successfully.",
+      jobId: id,
+      videoUrl,
+      downloadUrl: videoUrl,
+      fileSize
+    });
 
-<script>
-const API_URL = window.location.origin;
+  } catch (error) {
+    console.error("AI VIDEO ERROR:", error);
 
-let uploadedImages = [];
-let uploadedAudio = null;
-let movieDownloadURL = null;
-
-const statusBox = document.getElementById("status");
-const resultBox = document.getElementById("result");
-
-document.getElementById("characterImage").addEventListener("change",function(){
- const file=this.files[0];
- if(file){
-  const preview=document.getElementById("preview");
-  preview.src=URL.createObjectURL(file);
-  preview.style.display="block";
- }
+    return res.status(500).json({
+      success: false,
+      error: error.message || "AI video generation failed."
+    });
+  }
 });
 
-document.getElementById("sceneImages").addEventListener("change",function(){
- const files=Array.from(this.files);
- const preview=document.getElementById("scenePreview");
- preview.innerHTML="";
+// Check job status
+router.get("/ai-video-status/:id", (req, res) => {
+  const job = jobs.get(req.params.id);
 
- files.forEach(file=>{
-  const img=document.createElement("img");
-  img.src=URL.createObjectURL(file);
-  preview.appendChild(img);
- });
-});
-
-async function checkBackend(){
- statusBox.textContent="Checking backend connection...";
-
- try{
-  const response=await fetch(API_URL+"/api/health");
-  const data=await response.json();
-
-  if(!response.ok)throw new Error("Backend response error");
-
-  statusBox.textContent=
-   "Backend Connected: "+data.status+
-   "\nApp: "+data.app+
-   "\nVideo API: "+data.videoAPI;
-
- }catch(error){
-  statusBox.textContent="Backend connection failed: "+error.message;
- }
-}
-
-async function uploadOne(file){
- const formData=new FormData();
- formData.append("file",file);
-
- const response=await fetch(API_URL+"/api/upload",{
-  method:"POST",
-  body:formData
- });
-
- const data=await response.json();
-
- if(!response.ok || !data.success){
-  throw new Error(data.error||"File upload failed");
- }
-
- return data.filename;
-}
-
-async function uploadFiles(){
- const sceneFiles=Array.from(document.getElementById("sceneImages").files);
- const characterFile=document.getElementById("characterImage").files[0];
- const audioFile=document.getElementById("audioFile").files[0];
-
- if(sceneFiles.length===0){
-  alert("Please upload Scene Images first.");
-  return;
- }
-
- const uploadBtn=document.getElementById("uploadBtn");
- uploadBtn.disabled=true;
-
- try{
-  uploadedImages=[];
-  uploadedAudio=null;
-
-  statusBox.textContent="Uploading files...";
-
-  if(characterFile){
-   await uploadOne(characterFile);
+  if (!job) {
+    return res.status(404).json({
+      success: false,
+      error: "Job not found."
+    });
   }
 
-  for(let i=0;i<sceneFiles.length;i++){
-   statusBox.textContent=
-    "Uploading Scene Image "+(i+1)+" / "+sceneFiles.length;
-
-   const filename=await uploadOne(sceneFiles[i]);
-   uploadedImages.push(filename);
-  }
-
-  if(audioFile){
-   statusBox.textContent="Uploading audio...";
-   uploadedAudio=await uploadOne(audioFile);
-  }
-
-  statusBox.textContent=
-   "Upload complete!\n"+
-   "Scene Images: "+uploadedImages.length+
-   "\nAudio: "+(uploadedAudio?"Uploaded":"Not uploaded");
-
- }catch(error){
-  statusBox.textContent="Upload error: "+error.message;
- }finally{
-  uploadBtn.disabled=false;
- }
-}
-
-async function renderMovie(){
- const title=document.getElementById("movieTitle").value.trim();
- const script=document.getElementById("script").value.trim();
- const duration=Number(document.getElementById("duration").value);
- const aspectRatio=document.getElementById("ratio").value;
-
- if(!title){
-  alert("Please enter Movie Title.");
-  return;
- }
-
- if(!script){
-  alert("Please enter your Screenplay.");
-  return;
- }
-
- if(uploadedImages.length===0){
-  alert("Please upload Scene Images first.");
-  return;
- }
-
- const renderBtn=document.getElementById("renderBtn");
- renderBtn.disabled=true;
-
- statusBox.textContent=
-  "Movie Rendering Started...\n"+
-  "Duration: "+duration+" Minutes\n"+
-  "Scene Images: "+uploadedImages.length+
-  "\nPlease wait. Rendering may take a long time.";
-
- resultBox.textContent="Rendering MP4 Movie...";
-
- try{
-  const response=await fetch(API_URL+"/api/video/render",{
-   method:"POST",
-   headers:{"Content-Type":"application/json"},
-   body:JSON.stringify({
-    title,
-    images:uploadedImages,
-    duration,
-    aspectRatio,
-    audio:uploadedAudio,
-    genre:document.getElementById("genre").value,
-    script,
-    characters:document.getElementById("characters").value,
-    language:document.getElementById("language").value,
-    visualStyle:document.getElementById("visual").value
-   })
+  res.json({
+    success: true,
+    job
   });
+});
 
-  const data=await response.json();
+// Health check
+router.get("/health", (req, res) => {
+  res.json({
+    success: true,
+    service: "AI Movie Generator Pro",
+    status: "online",
+    aiVideoConfigured: !!apiKey,
+    model: "gemini-omni-1.2-flash",
+    timestamp: new Date().toISOString()
+  });
+});
 
-  if(!response.ok || !data.success){
-   throw new Error(data.error||"Movie rendering failed");
-  }
-
-  movieDownloadURL=API_URL+data.downloadUrl;
-
-  const video=document.getElementById("moviePreview");
-  video.src=movieDownloadURL;
-  video.style.display="block";
-
-  document.getElementById("downloadBtn").style.display="block";
-
-  resultBox.textContent=
-   "MOVIE GENERATED SUCCESSFULLY!\n\n"+
-   "Title: "+title+
-   "\nDuration: "+duration+" Minutes"+
-   "\nAspect Ratio: "+aspectRatio+
-   "\nScenes: "+uploadedImages.length+
-   "\n\nDownload URL:\n"+movieDownloadURL;
-
-  statusBox.textContent="MP4 Movie Rendering Complete!";
-
- }catch(error){
-  statusBox.textContent=
-   "Movie rendering failed.\n"+
-   error.message+
-   "\n\nPlease check Render Logs and try again.";
-
-  resultBox.textContent="Movie could not be generated.";
- }finally{
-  renderBtn.disabled=false;
- }
-}
-
-function downloadMovie(){
- if(!movieDownloadURL){
-  alert("Movie is not ready yet.");
-  return;
- }
-
- const a=document.createElement("a");
- a.href=movieDownloadURL;
- a.download="AI-Movie.mp4";
- a.target="_blank";
- document.body.appendChild(a);
- a.click();
- a.remove();
-}
-</script>
-
-</body>
-</html>
+module.exports = router;
