@@ -13,10 +13,12 @@ const ai = apiKey ? new GoogleGenAI({ apiKey }) : null;
 
 const jobs = new Map();
 
-// Generate AI motion video
+// Generate AI Motion Video
 router.post("/ai-video", async (req, res) => {
+  let id;
+
   try {
-    const { prompt, title, aspectRatio } = req.body;
+    const { prompt, title, aspectRatio, duration } = req.body;
 
     if (!prompt || typeof prompt !== "string") {
       return res.status(400).json({
@@ -32,7 +34,7 @@ router.post("/ai-video", async (req, res) => {
       });
     }
 
-    const id = `${Date.now()}-${Math.floor(Math.random() * 10000)}`;
+    id = `${Date.now()}-${Math.floor(Math.random() * 10000)}`;
 
     jobs.set(id, {
       id,
@@ -40,6 +42,12 @@ router.post("/ai-video", async (req, res) => {
       status: "generating",
       createdAt: new Date().toISOString()
     });
+
+    const ratio = aspectRatio === "9:16" ? "9:16" : "16:9";
+
+    const videoDuration = ["5s", "8s", "10s", "12s", "15s"].includes(duration)
+      ? duration
+      : "8s";
 
     const interaction = await ai.interactions.create({
       model: "gemini-omni-1.2-flash",
@@ -52,9 +60,9 @@ router.post("/ai-video", async (req, res) => {
       response_format: {
         type: "video",
         delivery: "inline",
-        aspect_ratio: aspectRatio === "9:16" ? "9:16" : "16:9",
+        aspect_ratio: ratio,
         resolution: "720p",
-        duration: "8s"
+        duration: videoDuration
       }
     });
 
@@ -63,7 +71,7 @@ router.post("/ai-video", async (req, res) => {
       .flatMap(step => step.content || [])
       .find(content => content.type === "video" && content.data);
 
-    if (!videoContent) {
+    if (!videoContent || !videoContent.data) {
       jobs.set(id, {
         id,
         status: "failed",
@@ -87,6 +95,12 @@ router.post("/ai-video", async (req, res) => {
 
     if (fileSize < 10000) {
       fs.unlinkSync(outputFile);
+
+      jobs.set(id, {
+        id,
+        status: "failed",
+        error: "Generated video file is invalid."
+      });
 
       return res.status(500).json({
         success: false,
@@ -117,6 +131,14 @@ router.post("/ai-video", async (req, res) => {
   } catch (error) {
     console.error("AI VIDEO ERROR:", error);
 
+    if (id) {
+      jobs.set(id, {
+        id,
+        status: "failed",
+        error: error.message || "AI video generation failed."
+      });
+    }
+
     return res.status(500).json({
       success: false,
       error: error.message || "AI video generation failed."
@@ -124,7 +146,7 @@ router.post("/ai-video", async (req, res) => {
   }
 });
 
-// Check job status
+// Check AI Video Job Status
 router.get("/ai-video-status/:id", (req, res) => {
   const job = jobs.get(req.params.id);
 
@@ -135,15 +157,15 @@ router.get("/ai-video-status/:id", (req, res) => {
     });
   }
 
-  res.json({
+  return res.json({
     success: true,
     job
   });
 });
 
-// Health check
+// Health Check
 router.get("/health", (req, res) => {
-  res.json({
+  return res.json({
     success: true,
     service: "AI Movie Generator Pro",
     status: "online",
