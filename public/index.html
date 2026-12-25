@@ -1,199 +1,7 @@
-<!DOCTYPE html>
-<html lang="en">
-<head>
-<meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>AI Movie Generator Pro</title>
-
-<style>
-* {
-  box-sizing: border-box;
-}
-
-body {
-  margin: 0;
-  padding: 20px;
-  background: #090d18;
-  color: #ffffff;
-  font-family: Arial, sans-serif;
-}
-
-.container {
-  max-width: 900px;
-  margin: auto;
-}
-
-header {
-  text-align: center;
-  padding: 25px 10px;
-}
-
-header h1 {
-  color: #f5bd45;
-  font-size: 32px;
-}
-
-header p {
-  color: #aaa;
-}
-
-.card {
-  background: #141b2b;
-  border: 1px solid #29344c;
-  border-radius: 15px;
-  padding: 22px;
-  margin-bottom: 20px;
-}
-
-label {
-  display: block;
-  margin: 15px 0 8px;
-  color: #f5bd45;
-  font-weight: bold;
-}
-
-input, select, textarea {
-  width: 100%;
-  padding: 13px;
-  border-radius: 8px;
-  border: 1px solid #35415a;
-  background: #0c1220;
-  color: white;
-  font-size: 16px;
-}
-
-textarea {
-  min-height: 180px;
-  resize: vertical;
-  line-height: 1.6;
-}
-
-button {
-  width: 100%;
-  padding: 15px;
-  margin-top: 20px;
-  border: none;
-  border-radius: 9px;
-  background: linear-gradient(135deg, #f5bd45, #ff8c26);
-  color: #111;
-  font-size: 17px;
-  font-weight: bold;
-  cursor: pointer;
-}
-
-button:disabled {
-  opacity: 0.5;
-  cursor: not-allowed;
-}
-
-.status {
-  margin-top: 18px;
-  padding: 14px;
-  border-radius: 8px;
-  background: #0c1220;
-  color: #f5bd45;
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
-}
-
-video {
-  width: 100%;
-  margin-top: 20px;
-  border-radius: 10px;
-  background: black;
-}
-
-.download {
-  display: block;
-  text-align: center;
-  background: #19a974;
-  color: white;
-  padding: 15px;
-  margin-top: 15px;
-  border-radius: 8px;
-  text-decoration: none;
-  font-weight: bold;
-}
-
-footer {
-  text-align: center;
-  color: #777;
-  padding: 20px;
-}
-</style>
-</head>
-
-<body>
-
-<div class="container">
-
-<header>
-  <h1>🎬 AI MOVIE GENERATOR PRO</h1>
-  <p>Create cinematic AI videos from your story</p>
-</header>
-
-<div class="card">
-
-<h2>🎥 Movie Settings</h2>
-
-<label for="movieTitle">Movie Title</label>
-<input id="movieTitle" type="text" placeholder="Enter your movie title">
-
-<label for="aspectRatio">Video Format</label>
-<select id="aspectRatio">
-  <option value="16:9">16:9 YouTube Landscape</option>
-  <option value="9:16">9:16 TikTok / Facebook Reels</option>
-</select>
-
-<label for="duration">Scene Duration</label>
-<select id="duration">
-  <option value="8s">8 Seconds</option>
-</select>
-
-<label for="prompt">Story / Scene Prompt</label>
-<textarea id="prompt" placeholder="Describe your movie scene in English or Burmese...
-
-Example:
-A beautiful Myanmar village at sunset. A young woman wearing a traditional Myanmar blouse and longyi walks slowly along a dirt road. Cinematic camera movement, realistic facial expressions, natural body movement, dramatic lighting, realistic movie atmosphere."></textarea>
-
-<button id="generateBtn" onclick="generateVideo()">
-🎬 GENERATE AI VIDEO
-</button>
-
-<div id="status" class="status">
-Ready to generate your AI video.
-</div>
-
-</div>
-
-<div class="card">
-
-<h2>📽️ Generated Movie</h2>
-
-<video id="videoPlayer" controls playsinline style="display:none;"></video>
-
-<a id="downloadBtn" class="download" href="#" download style="display:none;">
-⬇️ DOWNLOAD MP4 VIDEO
-</a>
-
-</div>
-
-<footer>
-AI Movie Generator Pro
-</footer>
-
-</div>
-
-<script>
-
-const API_URL = window.location.origin;
-
 async function generateVideo() {
-
   const title = document.getElementById("movieTitle").value.trim();
   const prompt = document.getElementById("prompt").value.trim();
   const aspectRatio = document.getElementById("aspectRatio").value;
-  const duration = document.getElementById("duration").value;
 
   const button = document.getElementById("generateBtn");
   const status = document.getElementById("status");
@@ -206,12 +14,12 @@ async function generateVideo() {
   }
 
   button.disabled = true;
-  button.textContent = "⏳ GENERATING AI VIDEO...";
-  status.textContent = "Sending prompt to AI Video Generator...\nPlease wait.";
+  button.textContent = "⏳ GENERATING...";
   player.style.display = "none";
   downloadBtn.style.display = "none";
 
   try {
+    status.textContent = "Submitting video generation request...";
 
     const response = await fetch(`${API_URL}/api/video/ai-video`, {
       method: "POST",
@@ -220,44 +28,65 @@ async function generateVideo() {
       },
       body: JSON.stringify({
         title: title || "AI Movie Scene",
-        prompt: prompt,
-        aspectRatio: aspectRatio,
-        duration: duration
+        prompt,
+        aspectRatio
       })
     });
 
     const result = await response.json();
 
     if (!response.ok || !result.success) {
-      throw new Error(result.error || "AI video generation failed.");
+      throw new Error(result.error || "Failed to start video generation.");
     }
 
-    const videoUrl = result.videoUrl;
+    const jobId = result.jobId;
 
-    player.src = videoUrl;
-    player.style.display = "block";
+    if (!jobId) {
+      throw new Error("Server did not return a video job ID.");
+    }
 
-    downloadBtn.href = result.downloadUrl || videoUrl;
-    downloadBtn.download = (title || "ai-movie") + ".mp4";
-    downloadBtn.style.display = "block";
+    status.textContent = "AI is generating your video. Please wait...";
 
-    status.textContent = "✅ AI Video Generated Successfully!";
+    let completed = false;
 
-    player.load();
+    while (!completed) {
+      await new Promise(resolve => setTimeout(resolve, 10000));
+
+      const statusResponse = await fetch(
+        `${API_URL}/api/video/ai-video-status/${jobId}`
+      );
+
+      const statusResult = await statusResponse.json();
+
+      if (!statusResponse.ok || !statusResult.success) {
+        throw new Error(statusResult.error || "Could not check video status.");
+      }
+
+      const job = statusResult.job;
+
+      if (job.status === "completed" && job.videoUrl) {
+        player.src = job.videoUrl;
+        player.style.display = "block";
+
+        downloadBtn.href = job.downloadUrl || job.videoUrl;
+        downloadBtn.download = (title || "ai-movie") + ".mp4";
+        downloadBtn.style.display = "block";
+
+        status.textContent = "✅ AI Video Generated Successfully!";
+        player.load();
+
+        completed = true;
+      } else if (job.status === "failed") {
+        throw new Error(job.error || "AI video generation failed.");
+      } else {
+        status.textContent = "⏳ " + (job.progress || "Generating video...");
+      }
+    }
 
   } catch (error) {
-
     status.textContent = "❌ ERROR:\n" + error.message;
-
   } finally {
-
     button.disabled = false;
     button.textContent = "🎬 GENERATE AI VIDEO";
-
   }
 }
-
-</script>
-
-</body>
-</html>
