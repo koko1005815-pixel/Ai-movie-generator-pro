@@ -4,27 +4,18 @@ const path = require("path");
 const { GoogleGenAI } = require("@google/genai");
 
 const router = express.Router();
-
 const jobs = new Map();
 
 const outputDir = path.join(__dirname, "public", "generated");
-
 fs.mkdirSync(outputDir, { recursive: true });
 
 const apiKey = process.env.GEMINI_API_KEY;
+const ai = apiKey ? new GoogleGenAI({ apiKey }) : null;
 
-const ai = apiKey
-  ? new GoogleGenAI({ apiKey })
-  : null;
-
-// Generate one AI motion video
+// Generate AI motion video
 router.post("/ai-video", async (req, res) => {
   try {
-    const {
-      prompt,
-      title,
-      aspectRatio
-    } = req.body;
+    const { prompt, title, aspectRatio } = req.body;
 
     if (!prompt || typeof prompt !== "string") {
       return res.status(400).json({
@@ -40,8 +31,7 @@ router.post("/ai-video", async (req, res) => {
       });
     }
 
-    const id =
-      `${Date.now()}-${Math.floor(Math.random() * 10000)}`;
+    const id = `${Date.now()}-${Math.floor(Math.random() * 10000)}`;
 
     const job = {
       id,
@@ -53,32 +43,27 @@ router.post("/ai-video", async (req, res) => {
 
     jobs.set(id, job);
 
-    // Submit video generation request
-    const interaction = await ai.interactions.create({
-      model: "gemini-omni-1.2-flash",
-      input: prompt,
-      response_format: {
-        type: "video",
-        duration: "8s",
-        resolution: "720p",
-        aspect_ratio: aspectRatio === "9:16"
-          ? "9:16"
-          : "16:9"
+    const operation = await ai.models.generateVideos({
+      model: "veo-3.1-fast-generate-001",
+      prompt: prompt,
+      config: {
+        aspectRatio: aspectRatio === "9:16" ? "9:16" : "16:9",
+        numberOfVideos: 1
       }
     });
 
     jobs.set(id, {
       ...job,
-      status: interaction.status || "submitted",
-      interactionId: interaction.id
+      status: "submitted",
+      operationName: operation.name,
+      operation
     });
 
     return res.json({
       success: true,
-      message: "AI video generation request submitted.",
+      message: "AI video generation started.",
       jobId: id,
-      interactionId: interaction.id,
-      status: interaction.status || "submitted"
+      status: "submitted"
     });
 
   } catch (error) {
@@ -91,7 +76,7 @@ router.post("/ai-video", async (req, res) => {
   }
 });
 
-// Check AI video job status
+// Check AI video status
 router.get("/ai-video-status/:id", async (req, res) => {
   try {
     const job = jobs.get(req.params.id);
@@ -103,22 +88,29 @@ router.get("/ai-video-status/:id", async (req, res) => {
       });
     }
 
-    if (!ai || !job.interactionId) {
+    if (!ai || !job.operation) {
       return res.json({
         success: true,
         job
       });
     }
 
-    const interaction = await ai.interactions.get(
-      job.interactionId
-    );
+    const operation = await ai.operations.get({
+      operation: job.operation
+    });
 
     const updatedJob = {
       ...job,
-      status: interaction.status,
-      interaction
+      status: operation.done ? "completed" : "processing",
+      operation
     };
+
+    if (operation.done) {
+      const generatedVideo =
+        operation.response?.generatedVideos?.[0]?.video;
+
+      updatedJob.video = generatedVideo || null;
+    }
 
     jobs.set(job.id, updatedJob);
 
@@ -128,6 +120,8 @@ router.get("/ai-video-status/:id", async (req, res) => {
     });
 
   } catch (error) {
+    console.error("VIDEO STATUS ERROR:", error);
+
     return res.status(500).json({
       success: false,
       error: error.message
@@ -142,7 +136,7 @@ router.get("/health", (req, res) => {
     service: "AI Movie Generator",
     status: "online",
     aiVideoConfigured: !!apiKey,
-    model: "gemini-omni-1.2-flash",
+    model: "veo-3.1-fast-generate-001",
     timestamp: new Date().toISOString()
   });
 });
