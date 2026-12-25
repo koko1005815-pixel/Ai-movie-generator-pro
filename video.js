@@ -5,22 +5,27 @@ const { spawn } = require("child_process");
 const ffmpegPath = require("ffmpeg-static");
 
 const router = express.Router();
-
 const jobs = new Map();
 
-// Correct upload and output folders
 const uploadDir = path.join(__dirname, "uploads");
 const outputDir = path.join(__dirname, "public", "generated");
 
-if (!fs.existsSync(uploadDir)) {
-  fs.mkdirSync(uploadDir, { recursive: true });
+fs.mkdirSync(uploadDir, { recursive: true });
+fs.mkdirSync(outputDir, { recursive: true });
+
+function safeFilename(name) {
+  return path.basename(String(name || ""));
 }
 
-if (!fs.existsSync(outputDir)) {
-  fs.mkdirSync(outputDir, { recursive: true });
+function fileExists(file) {
+  try {
+    return fs.existsSync(file) && fs.statSync(file).isFile();
+  } catch {
+    return false;
+  }
 }
 
-// Generate Movie MP4
+// Render MP4
 router.post("/render", async (req, res) => {
   try {
     const {
@@ -38,32 +43,27 @@ router.post("/render", async (req, res) => {
       });
     }
 
+    if (!ffmpegPath || !fileExists(ffmpegPath)) {
+      return res.status(500).json({
+        success: false,
+        error: "FFmpeg is not installed correctly."
+      });
+    }
+
     const movieDuration = Number(duration) === 10 ? 600 : 300;
+    const id = `${Date.now()}-${Math.floor(Math.random() * 10000)}`;
 
-    const id = Date.now().toString();
+    const outputFile = path.join(outputDir, `movie-${id}.mp4`);
+    const tempFile = path.join(outputDir, `movie-${id}-temp.mp4`);
+    const listFile = path.join(outputDir, `images-${id}.txt`);
 
-    const outputFile = path.join(
-      outputDir,
-      `movie-${id}.mp4`
-    );
-
-    const listFile = path.join(
-      outputDir,
-      `images-${id}.txt`
-    );
-
-    // Check image files
     const imagePaths = [];
 
     for (const image of images) {
-      const imageName = path.basename(String(image));
+      const imageName = safeFilename(image);
+      const imagePath = path.join(uploadDir, imageName);
 
-      const imagePath = path.join(
-        uploadDir,
-        imageName
-      );
-
-      if (!fs.existsSync(imagePath)) {
+      if (!fileExists(imagePath)) {
         return res.status(404).json({
           success: false,
           error: "Image file not found",
@@ -75,101 +75,77 @@ router.post("/render", async (req, res) => {
       imagePaths.push(imagePath);
     }
 
-    // Check optional audio
     let audioPath = null;
 
     if (audio) {
-      const audioName = path.basename(String(audio));
+      audioPath = path.join(uploadDir, safeFilename(audio));
 
-      audioPath = path.join(uploadDir, audioName);
-
-      if (!fs.existsSync(audioPath)) {
+      if (!fileExists(audioPath)) {
         return res.status(404).json({
           success: false,
           error: "Audio file not found",
-          details: audioName
+          details: safeFilename(audio)
         });
       }
     }
 
-    // Create FFmpeg image list
-    const secondsPerImage =
-      movieDuration / imagePaths.length;
+    const secondsPerImage = movieDuration / imagePaths.length;
 
     let listContent = "";
 
     for (const imagePath of imagePaths) {
       const safePath = imagePath.replace(/'/g, "'\\''");
-
       listContent += `file '${safePath}'\n`;
       listContent += `duration ${secondsPerImage}\n`;
     }
 
-    // Repeat final image to keep duration correct
     const lastImage = imagePaths[imagePaths.length - 1]
       .replace(/'/g, "'\\''");
 
     listContent += `file '${lastImage}'\n`;
 
-    fs.writeFileSync(
-      listFile,
-      listContent,
-      "utf8"
-    );
+    fs.writeFileSync(listFile, listContent, "utf8");
 
-    const isPortrait = aspectRatio === "9:16";
-
-    const width = isPortrait ? 720 : 1280;
-    const height = isPortrait ? 1280 : 720;
+    const portrait = aspectRatio === "9:16";
+    const width = portrait ? 720 : 1280;
+    const height = portrait ? 1280 : 720;
 
     const ffmpegArgs = [
       "-y",
-
-      "-f",
-      "concat",
-      "-safe",
-      "0",
-      "-i",
-      listFile,
-
-      "-vf",
-      `scale=${width}:${height}:force_original_aspect_ratio=decrease,pad=${width}:${height}:(ow-iw)/2:(oh-ih)/2,setsar=1,fps=24`,
-
-      "-c:v",
-      "libx264",
-
-      "-preset",
-      "ultrafast",
-
-      "-pix_fmt",
-      "yuv420p",
-
-      "-t",
-      String(movieDuration)
+      "-f", "concat",
+      "-safe", "0",
+      "-i", listFile
     ];
 
     if (audioPath) {
+      ffmpegArgs.push("-i", audioPath);
+    }
+
+    ffmpegArgs.push(
+      "-vf",
+      `scale=${width}:${height}:force_original_aspect_ratio=decrease,pad=${width}:${height}:(ow-iw)/2:(oh-ih)/2,setsar=1,fps=24`,
+      "-t", String(movieDuration),
+      "-c:v", "libx264",
+      "-preset", "ultrafast",
+      "-pix_fmt", "yuv420p"
+    );
+
+    if (audioPath) {
       ffmpegArgs.push(
-        "-i",
-        audioPath,
-        "-map",
-        "0:v:0",
-        "-map",
-        "1:a:0",
-        "-c:a",
-        "aac",
-        "-b:a",
-        "128k",
-        "-shortest"
+        "-map", "0:v:0",
+        "-map", "1:a:0",
+        "-c:a", "aac",
+        "-b:a", "128k",
+        "-af", "apad",
+        "-t", String(movieDuration)
       );
     } else {
       ffmpegArgs.push("-an");
     }
 
     ffmpegArgs.push(
-      "-movflags",
-      "+faststart",
-      outputFile
+      "-movflags", "+faststart",
+      tempFile
     );
 
     const job = {
@@ -183,60 +159,138 @@ router.post("/render", async (req, res) => {
 
     jobs.set(id, job);
 
-    const ffmpeg = spawn(
-      ffmpegPath,
-      ffmpegArgs
-    );
+    const ffmpeg = spawn(ffmpegPath, ffmpegArgs);
 
     let errorOutput = "";
 
-    ffmpeg.stderr.on("data", (data) => {
+    ffmpeg.stderr.on("data", data => {
       errorOutput += data.toString();
+
+      // Avoid unlimited memory usage
+      if (errorOutput.length > 10000) {
+        errorOutput = errorOutput.slice(-10000);
+      }
     });
 
-    ffmpeg.on("error", (error) => {
+    ffmpeg.on("error", error => {
+      cleanup();
+
       jobs.set(id, {
         ...job,
         status: "failed",
         error: error.message
       });
 
-      try {
-        fs.unlinkSync(listFile);
-      } catch (_) {}
+      if (!res.headersSent) {
+        res.status(500).json({
+          success: false,
+          error: "FFmpeg could not start",
+          details: error.message
+        });
+      }
     });
 
-    ffmpeg.on("close", (code) => {
+    function cleanup() {
       try {
-        fs.unlinkSync(listFile);
+        if (fs.existsSync(listFile)) fs.unlinkSync(listFile);
       } catch (_) {}
 
-      if (code !== 0) {
+      try {
+        if (fs.existsSync(tempFile)) fs.unlinkSync(tempFile);
+      } catch (_) {}
+    }
+
+    ffmpeg.on("close", code => {
+      try {
+        if (fs.existsSync(listFile)) fs.unlinkSync(listFile);
+      } catch (_) {}
+
+      if (code !== 0 || !fileExists(tempFile)) {
+        try {
+          if (fs.existsSync(tempFile)) fs.unlinkSync(tempFile);
+        } catch (_) {}
+
         jobs.set(id, {
           ...job,
           status: "failed",
-          error: errorOutput.slice(-2000)
+          error: errorOutput.slice(-3000)
         });
+
+        if (!res.headersSent) {
+          return res.status(500).json({
+            success: false,
+            error: "Movie rendering failed",
+            details: errorOutput.slice(-3000)
+          });
+        }
 
         return;
       }
 
+      const fileSize = fs.statSync(tempFile).size;
+
+      if (fileSize < 10000) {
+        try {
+          fs.unlinkSync(tempFile);
+        } catch (_) {}
+
+        jobs.set(id, {
+          ...job,
+          status: "failed",
+          error: "MP4 file is too small"
+        });
+
+        if (!res.headersSent) {
+          return res.status(500).json({
+            success: false,
+            error: "Generated MP4 file is invalid"
+          });
+        }
+
+        return;
+      }
+
+      try {
+        fs.renameSync(tempFile, outputFile);
+      } catch (error) {
+        jobs.set(id, {
+          ...job,
+          status: "failed",
+          error: error.message
+        });
+
+        if (!res.headersSent) {
+          return res.status(500).json({
+            success: false,
+            error: "Could not save rendered MP4",
+            details: error.message
+          });
+        }
+
+        return;
+      }
+
+      const videoUrl = `/generated/movie-${id}.mp4`;
+
       jobs.set(id, {
         ...job,
         status: "completed",
-        videoUrl: `/generated/movie-${id}.mp4`
+        videoUrl,
+        fileSize
       });
-    });
 
-    return res.json({
-      success: true,
-      message: "Movie rendering started",
-      jobId: id,
-      title: title || "AI Movie",
-      duration: movieDuration,
-      aspectRatio: aspectRatio || "16:9",
-      videoUrl: `/generated/movie-${id}.mp4`,
-      downloadUrl: `/generated/movie-${id}.mp4`
+      if (!res.headersSent) {
+        return res.json({
+          success: true,
+          message: "MP4 movie created successfully",
+          title: title || "AI Movie",
+          duration: movieDuration,
+          aspectRatio: aspectRatio || "16:9",
+          videoUrl,
+          downloadUrl: videoUrl,
+          fileSize
+        });
+      }
     });
 
   } catch (error) {
@@ -247,7 +301,7 @@ router.post("/render", async (req, res) => {
   }
 });
 
-// Get production job status
+// Check job status
 router.get("/status/:id", (req, res) => {
   const job = jobs.get(req.params.id);
 
@@ -258,22 +312,22 @@ router.get("/status/:id", (req, res) => {
     });
   }
 
-  return res.json({
+  res.json({
     success: true,
     job
   });
 });
 
-// Get all production jobs
+// Get all jobs
 router.get("/jobs", (req, res) => {
-  return res.json({
+  res.json({
     success: true,
     total: jobs.size,
     jobs: Array.from(jobs.values())
   });
 });
 
-// Delete production job
+// Delete job
 router.delete("/jobs/:id", (req, res) => {
   const job = jobs.get(req.params.id);
 
@@ -286,7 +340,7 @@ router.delete("/jobs/:id", (req, res) => {
 
   jobs.delete(req.params.id);
 
-  return res.json({
+  res.json({
     success: true,
     message: "Production job deleted"
   });
@@ -294,12 +348,11 @@ router.delete("/jobs/:id", (req, res) => {
 
 // Health check
 router.get("/health", (req, res) => {
-  return res.json({
+  res.json({
     success: true,
     service: "AI Movie Production API",
     status: "online",
     ffmpegConfigured: !!ffmpegPath,
-    providerConfigured: !!process.env.VIDEO_PROVIDER_URL,
     timestamp: new Date().toISOString()
   });
 });
