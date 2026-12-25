@@ -23,13 +23,46 @@ if (!fs.existsSync(uploadDir)) {
   fs.mkdirSync(uploadDir, { recursive: true });
 }
 
+// Generated movie directory
+const generatedDir = path.join(
+  __dirname,
+  "public",
+  "generated"
+);
+
+if (!fs.existsSync(generatedDir)) {
+  fs.mkdirSync(generatedDir, { recursive: true });
+}
+
 // File upload configuration
+const storage = multer.diskStorage({
+  destination: function (req, file, cb) {
+    cb(null, uploadDir);
+  },
+
+  filename: function (req, file, cb) {
+    const ext = path.extname(file.originalname);
+    const uniqueName =
+      Date.now() + "-" +
+      Math.random().toString(36).substring(2, 10) +
+      ext;
+
+    cb(null, uniqueName);
+  }
+});
+
 const upload = multer({
-  dest: uploadDir,
+  storage: storage,
   limits: {
     fileSize: 200 * 1024 * 1024
   }
 });
+
+// Serve uploaded files
+app.use("/uploads", express.static(uploadDir));
+
+// Serve generated MP4 movies
+app.use("/generated", express.static(generatedDir));
 
 // Frontend
 const publicDir = path.join(__dirname, "public");
@@ -38,6 +71,7 @@ app.use(express.static(publicDir));
 // Root health check
 app.get("/health", (req, res) => {
   res.json({
+    success: true,
     status: "ok",
     app: "AI MOVIE GENERATOR PRO"
   });
@@ -46,16 +80,28 @@ app.get("/health", (req, res) => {
 // API health check
 app.get("/api/health", (req, res) => {
   res.json({
-    status: "ok",
+    success: true,
+    status: "online",
     app: "AI MOVIE GENERATOR PRO",
-    version: "1.0.0",
-    videoAPI: "connected"
+    version: "1.2.0",
+    videoAPI: "connected",
+    uploadAPI: "connected",
+    ffmpegAPI: "available"
   });
 });
 
 // Project API
 app.post("/api/project", (req, res) => {
-  const { title, script, duration, genre } = req.body;
+  const {
+    title,
+    script,
+    duration,
+    genre,
+    characters,
+    aspectRatio,
+    language,
+    visualStyle
+  } = req.body;
 
   if (!script || !script.trim()) {
     return res.status(400).json({
@@ -64,14 +110,28 @@ app.post("/api/project", (req, res) => {
     });
   }
 
+  const movieDuration = Number(duration || 5);
+
+  if (![5, 10].includes(movieDuration)) {
+    return res.status(400).json({
+      success: false,
+      error: "Duration must be 5 or 10 minutes"
+    });
+  }
+
   res.json({
     success: true,
-    message: "Project received",
+    message: "Movie project received",
     project: {
       title: title || "Untitled Movie",
-      duration: duration || 5,
+      duration: movieDuration,
       genre: genre || "Romance",
-      script
+      script,
+      characters: characters || "",
+      aspectRatio: aspectRatio || "16:9",
+      language: language || "Myanmar",
+      visualStyle: visualStyle || "Cinematic",
+      createdAt: new Date().toISOString()
     }
   });
 });
@@ -89,9 +149,37 @@ app.post("/api/upload", upload.single("file"), (req, res) => {
     success: true,
     filename: req.file.filename,
     originalName: req.file.originalname,
-    size: req.file.size
+    size: req.file.size,
+    url: "/uploads/" + req.file.filename
   });
 });
+
+// Upload multiple scene images
+app.post(
+  "/api/upload-scenes",
+  upload.array("images", 100),
+  (req, res) => {
+    if (!req.files || req.files.length === 0) {
+      return res.status(400).json({
+        success: false,
+        error: "No scene images uploaded"
+      });
+    }
+
+    const files = req.files.map((file) => ({
+      filename: file.filename,
+      originalName: file.originalname,
+      size: file.size,
+      url: "/uploads/" + file.filename
+    }));
+
+    res.json({
+      success: true,
+      total: files.length,
+      files
+    });
+  }
+);
 
 // Error handling
 app.use((err, req, res, next) => {
@@ -106,6 +194,6 @@ app.use((err, req, res, next) => {
 // Start server
 app.listen(PORT, "0.0.0.0", () => {
   console.log(
-    `AI MOVIE GENERATOR PRO running on port ${PORT}`
+    "AI MOVIE GENERATOR PRO running on port " + PORT
   );
 });
